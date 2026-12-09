@@ -1,8 +1,10 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/SignalCreator.Core/SignalCreator.Core.csproj" />
     <Project Path="src/SignalCreator.Protocol/SignalCreator.Protocol.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/SignalCreator.Core.Tests/SignalCreator.Core.Tests.csproj" />
     <Project Path="tests/SignalCreator.Protocol.Tests/SignalCreator.Protocol.Tests.csproj" />
   </Folder>
 </Solution>
