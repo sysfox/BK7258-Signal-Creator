@@ -20,3 +20,10 @@ desktop.ini
 *.tmp
 *.bak
 *.lck
+
+# .NET Host Application
+host/**/bin/
+host/**/obj/
+host/.vs/
+*.user
+*.suo
