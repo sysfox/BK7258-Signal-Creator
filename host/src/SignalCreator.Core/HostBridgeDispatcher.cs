@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using SignalCreator.Protocol;
 
 namespace SignalCreator.Core;
@@ -10,7 +9,6 @@ public sealed class HostBridgeDispatcher : IDisposable
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
     private readonly DeviceSessionService _session;
@@ -284,7 +282,17 @@ public sealed class HostBridgeDispatcher : IDisposable
     }
 
     private void OnSessionPacketLogged(object? sender, PacketLogEntry entry) =>
-        Emit("packetLogged", entry);
+        Emit("packetLogged", new
+        {
+            timestamp = entry.Timestamp,
+            direction = entry.Direction,
+            command = entry.Command.ToString(),
+            sequence = entry.Sequence,
+            status = entry.Status.ToString(),
+            payloadLength = entry.PayloadLength,
+            hexFrame = entry.HexFrame,
+            summary = entry.Summary,
+        });
 
     private void OnSessionErrorReceived(object? sender, DeviceErrorEvent err) =>
         Emit("deviceError", err);

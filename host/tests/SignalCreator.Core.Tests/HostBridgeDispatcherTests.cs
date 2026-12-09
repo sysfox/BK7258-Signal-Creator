@@ -43,11 +43,14 @@ public sealed class HostBridgeDispatcherTests
             using (var doc = JsonDocument.Parse(setRsp))
             {
                 Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
-                Assert.Equal(250_000u, doc.RootElement.GetProperty("data").GetProperty("ch1").GetProperty("freqHz").GetUInt32());
+                var ch1 = doc.RootElement.GetProperty("data").GetProperty("ch1");
+                Assert.Equal(250_000u, ch1.GetProperty("freqHz").GetUInt32());
+                Assert.Equal(0, ch1.GetProperty("wave").GetInt32());
+                Assert.Equal(0, doc.RootElement.GetProperty("data").GetProperty("activeChannel").GetInt32());
             }
 
             Assert.Contains(emitted, m => m.Contains("\"event\":\"stateChanged\""));
-            Assert.Contains(emitted, m => m.Contains("\"event\":\"packetLogged\""));
+            Assert.Contains(emitted, m => m.Contains("\"event\":\"packetLogged\"") && m.Contains("\"command\":\"SetChannel\""));
         }
         finally
         {

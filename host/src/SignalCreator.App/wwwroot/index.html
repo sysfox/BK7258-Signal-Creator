@@ -4,9 +4,171 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <title>BK7258 Signal Creator</title>
+  <title>BK7258 Signal Creator — Dual-Channel DDS Studio</title>
+  <link rel="stylesheet" href="styles/app.css">
 </head>
-<body style="background:#090D16;color:#F1F5F9;font-family:system-ui,sans-serif;">
-  <main><h1>BK7258 Signal Creator Loading…</h1></main>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M2 12c2-6 4-6 6 0s4 6 6 0 4-6 6 0 2 3 2 0" />
+          </svg>
+        </div>
+        <div>
+          <h1>BK7258 DDS STUDIO</h1>
+          <div class="brand-sub">
+            <span>AD9833 × 2</span>
+            <span>·</span>
+            <span>MCLK 25 MHz</span>
+            <span>·</span>
+            <span>BK-SIGP v1.0</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="conn-bar">
+        <label for="port-select" class="mono" style="font-size:11px;color:var(--text-dim);">Type-C 端口</label>
+        <select id="port-select" class="port-select"></select>
+        <button id="btn-refresh-ports" type="button" class="btn btn-icon" aria-label="刷新串口列表">↻</button>
+        <button id="btn-connect" type="button" class="btn btn-primary">连接设备</button>
+        <button id="btn-ping" type="button" class="btn" disabled>Ping</button>
+        <span id="conn-badge" class="badge"><span class="badge-dot" aria-hidden="true"></span><span>OFFLINE</span></span>
+      </div>
+
+      <div class="conn-bar">
+        <button id="btn-sim-knob" type="button" class="btn" hidden>模拟板载旋钮 +</button>
+        <button id="btn-all-on" type="button" class="btn btn-ok" disabled>双路开启</button>
+        <button id="btn-all-off" type="button" class="btn btn-danger" disabled>全路静音</button>
+        <button id="btn-reset-defaults" type="button" class="btn" disabled>恢复默认</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="primary-deck" aria-label="示波预览与双通道控制">
+        <div class="scope-card">
+          <div class="scope-toolbar">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="mono" style="font-weight:700;font-size:12px;">LIVE WAVEFORM MONITOR</span>
+              <div class="seg-group" role="group" aria-label="示波器显示模式">
+                <button type="button" class="seg-btn" data-scope-mode="dual" aria-pressed="true">双通道叠加</button>
+                <button type="button" class="seg-btn" data-scope-mode="ch1" aria-pressed="false">仅 CH1</button>
+                <button type="button" class="seg-btn" data-scope-mode="ch2" aria-pressed="false">仅 CH2</button>
+                <button type="button" class="seg-btn" data-scope-mode="xy" aria-pressed="false">Lissajous XY</button>
+              </div>
+              <button id="btn-scope-anim" type="button" class="btn" style="min-block-size:26px;padding:0 10px;" aria-pressed="true">动态触发</button>
+            </div>
+            <div class="scope-telemetry" id="scope-telemetry">
+              <span>Δφ = 0°</span>
+              <span>·</span>
+              <span>f₂/f₁ = 10.00×</span>
+            </div>
+          </div>
+          <div class="scope-canvas-wrap">
+            <canvas id="scope-canvas" class="scope-canvas" aria-label="双通道实时波形示波器画布"></canvas>
+          </div>
+        </div>
+
+        <div class="channel-grid" id="channel-grid">
+          <!-- Rendered cleanly by main.js for CH1 & CH2 -->
+        </div>
+      </section>
+
+      <aside class="utility-dock" aria-label="工作台工具面板">
+        <div class="dock-tabs" role="tablist" aria-label="工具选项卡">
+          <button id="tab-presets" type="button" class="dock-tab" role="tab" aria-selected="true" aria-controls="panel-presets">预设库</button>
+          <button id="tab-sweep" type="button" class="dock-tab" role="tab" aria-selected="false" aria-controls="panel-sweep">自动扫频</button>
+          <button id="tab-protocol" type="button" class="dock-tab" role="tab" aria-selected="false" aria-controls="panel-protocol">协议报文</button>
+        </div>
+
+        <div id="panel-presets" class="dock-panel" role="tabpanel" aria-labelledby="tab-presets">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:var(--text-secondary);font-size:12px;">一键下发双通道快照</span>
+            <button id="btn-open-save-preset" type="button" class="btn btn-primary" disabled>保存当前预设</button>
+          </div>
+          <ul id="preset-list" class="preset-list"></ul>
+        </div>
+
+        <div id="panel-sweep" class="dock-panel" role="tabpanel" aria-labelledby="tab-sweep" hidden>
+          <div class="form-grid">
+            <div class="field">
+              <label for="sweep-channel">目标通道</label>
+              <select id="sweep-channel" class="text-input">
+                <option value="0">CH1 (AD9833 #1)</option>
+                <option value="1">CH2 (AD9833 #2)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="sweep-steps">步进点数</label>
+              <input id="sweep-steps" class="text-input" type="number" min="2" max="1000" value="40">
+            </div>
+            <div class="field">
+              <label for="sweep-start">起始频率 (Hz)</label>
+              <input id="sweep-start" class="text-input" type="text" value="1000">
+            </div>
+            <div class="field">
+              <label for="sweep-end">终止频率 (Hz)</label>
+              <input id="sweep-end" class="text-input" type="text" value="100000">
+            </div>
+            <div class="field">
+              <label for="sweep-dwell">单步驻留 (ms)</label>
+              <input id="sweep-dwell" class="text-input" type="number" min="10" max="60000" value="60">
+            </div>
+          </div>
+          <label class="check-row"><input id="sweep-log" type="checkbox" checked><span>对数扫频 (Logarithmic)</span></label>
+          <label class="check-row"><input id="sweep-pingpong" type="checkbox"><span>往返扫描 (Ping-Pong)</span></label>
+          <label class="check-row"><input id="sweep-loop" type="checkbox" checked><span>连续循环扫描</span></label>
+
+          <div style="display:flex;gap:8px;margin-top:4px;">
+            <button id="btn-start-sweep" type="button" class="btn btn-primary" style="flex:1;" disabled>开始扫频</button>
+            <button id="btn-stop-sweep" type="button" class="btn btn-danger" disabled>停止</button>
+          </div>
+
+          <div class="control-box">
+            <div class="control-head">
+              <span>扫频进度</span>
+              <span id="sweep-status-text" class="control-val">IDLE</span>
+            </div>
+            <progress id="sweep-progress" max="100" value="0"></progress>
+          </div>
+        </div>
+
+        <div id="panel-protocol" class="dock-panel" role="tabpanel" aria-labelledby="tab-protocol" hidden>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span id="proto-stats" class="mono" style="font-size:11px;color:var(--text-dim);">TX 0 · RX 0 · CRC ERR 0</span>
+            <button id="btn-clear-logs" type="button" class="btn" style="min-block-size:26px;">清空</button>
+          </div>
+          <div id="packet-list" class="packet-list"></div>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="statusbar">
+      <div id="live-status" aria-live="polite">就绪 · 请选择 Type-C 串口或 BK7258 虚拟仿真器进行连接</div>
+      <div id="error-banner" role="alert" class="alert-banner" hidden></div>
+      <div id="device-meta" class="mono">MODEL: — · RTT: —</div>
+    </footer>
+  </div>
+
+  <dialog id="preset-dialog" class="modal" aria-labelledby="preset-dialog-title">
+    <h2 id="preset-dialog-title" style="font-size:15px;margin-bottom:10px;">保存当前双通道预设</h2>
+    <form id="preset-form" method="dialog" style="display:flex;flex-direction:column;gap:10px;">
+      <div class="field">
+        <label for="preset-name-input">预设名称</label>
+        <input id="preset-name-input" class="text-input" type="text" required maxlength="40" placeholder="例如：10 kHz 测试方波">
+      </div>
+      <div class="field">
+        <label for="preset-desc-input">备注说明</label>
+        <input id="preset-desc-input" class="text-input" type="text" maxlength="80" placeholder="可选用途说明">
+      </div>
+      <div class="modal-actions">
+        <button id="btn-cancel-preset" type="button" class="btn">取消</button>
+        <button type="submit" class="btn btn-primary">保存预设</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="src/main.js"></script>
 </body>
 </html>
