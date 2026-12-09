@@ -2,6 +2,8 @@
 #include <components/system.h>
 #include <os/os.h>
 
+#include "ad9833.h"
+#include "mcp4725.h"
 #include "input_monitor.h"
 #include "ui_app.h"
 
@@ -11,7 +13,15 @@ int main(void)
 {
     bk_init();
 
-    BK_LOGI(TAG, "BK7258 Display & Input Test Firmware Starting...\r\n");
+    BK_LOGI(TAG, "BK7258 Dual-Channel Signal Generator Starting...\r\n");
+
+    if (ad9833_init() != BK_OK) {
+        BK_LOGE(TAG, "ad9833_init failed\r\n");
+    }
+
+    if (mcp4725_init() != BK_OK) {
+        BK_LOGE(TAG, "mcp4725_init failed\r\n");
+    }
 
     if (input_monitor_init() != BK_OK) {
         BK_LOGE(TAG, "input_monitor_init failed\r\n");

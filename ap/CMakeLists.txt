@@ -3,15 +3,15 @@ set(incs
     board
     drivers
     app
-    assets
 )
 set(srcs
     ap_main.c
     drivers/st7789_spi.c
+    drivers/ad9833.c
+    drivers/mcp4725.c
     app/input_monitor.c
+    app/ui_gfx.c
     app/ui_app.c
-    assets/gif_decoder.c
-    assets/gif_asset.c
 )
 
 armino_component_register(

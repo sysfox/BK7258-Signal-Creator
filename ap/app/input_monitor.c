@@ -9,7 +9,9 @@ extern bk_err_t gpio_dev_unmap(gpio_id_t gpio_id);
 
 #define POLL_INTERVAL_MS        1U
 #define BTN_DEBOUNCE_TICKS      20U
+#define BTN_LONG_PRESS_TICKS    1000U
 #define PUSH_RESET_HOLD_TICKS   1500U
+#define EVT_QUEUE_CAP           32U
 
 static const gpio_id_t s_btn_pins[BTN_ID_MAX] = {
     PIN_EC11_PUSH,
@@ -24,13 +26,18 @@ typedef struct {
     bool last_raw_pressed;
     uint16_t stable_ticks;
     uint32_t hold_ticks;
-    bool hold_reset_fired;
+    bool hold_long_fired;
 } btn_debounce_t;
 
 static beken_mutex_t s_lock = NULL;
 static beken_thread_t s_poll_thread = NULL;
 static input_snapshot_t s_state;
 static btn_debounce_t s_btn_db[BTN_ID_MAX];
+
+static input_event_t s_evt_q[EVT_QUEUE_CAP];
+static uint8_t s_evt_head = 0;
+static uint8_t s_evt_tail = 0;
+static uint8_t s_evt_count = 0;
 
 static void config_input_pullup(gpio_id_t pin)
 {
@@ -41,6 +48,52 @@ static void config_input_pullup(gpio_id_t pin)
     };
     gpio_dev_unmap(pin);
     bk_gpio_set_config(pin, &cfg);
+}
+
+static bool btn_supports_long_press(int id)
+{
+    return (id == BTN_ID_PUSH || id == BTN_ID_KEY2);
+}
+
+static void evt_push_locked(input_event_type_t type, btn_id_t btn, int32_t val)
+{
+    if (type == INPUT_EVT_ENC_DELTA && s_evt_count > 0U) {
+        uint8_t last = (uint8_t)((s_evt_tail + EVT_QUEUE_CAP - 1U) % EVT_QUEUE_CAP);
+        if (s_evt_q[last].type == INPUT_EVT_ENC_DELTA) {
+            s_evt_q[last].val += val;
+            return;
+        }
+    }
+
+    if (s_evt_count >= EVT_QUEUE_CAP) {
+        /* Drop oldest event to keep newest user input responsive */
+        s_evt_head = (uint8_t)((s_evt_head + 1U) % EVT_QUEUE_CAP);
+        s_evt_count--;
+    }
+
+    s_evt_q[s_evt_tail].type = type;
+    s_evt_q[s_evt_tail].btn  = btn;
+    s_evt_q[s_evt_tail].val  = val;
+    s_evt_tail = (uint8_t)((s_evt_tail + 1U) % EVT_QUEUE_CAP);
+    s_evt_count++;
+}
+
+bool input_monitor_pop_event(input_event_t *out)
+{
+    if (!out || !s_lock) {
+        return false;
+    }
+
+    bool ok = false;
+    rtos_lock_mutex(&s_lock);
+    if (s_evt_count > 0U) {
+        *out = s_evt_q[s_evt_head];
+        s_evt_head = (uint8_t)((s_evt_head + 1U) % EVT_QUEUE_CAP);
+        s_evt_count--;
+        ok = true;
+    }
+    rtos_unlock_mutex(&s_lock);
+    return ok;
 }
 
 void input_monitor_reset_stats(void)
@@ -116,15 +169,19 @@ static void input_poll_task(beken_thread_arg_t arg)
             }
         }
 
-        bool reset_requested = false;
         bool btn_changed = false;
         bool new_pressed[BTN_ID_MAX];
         bool press_edge[BTN_ID_MAX];
+        bool click_evt[BTN_ID_MAX];
+        bool long_evt[BTN_ID_MAX];
+        bool any_evt = (enc_delta != 0);
 
         for (int i = 0; i < BTN_ID_MAX; i++) {
             bool raw_pressed = (bk_gpio_get_input(s_btn_pins[i]) == 0);
             btn_debounce_t *db = &s_btn_db[i];
             press_edge[i] = false;
+            click_evt[i] = false;
+            long_evt[i] = false;
 
             if (raw_pressed == db->last_raw_pressed) {
                 if (db->stable_ticks < BTN_DEBOUNCE_TICKS) {
@@ -135,9 +192,19 @@ static void input_poll_task(beken_thread_arg_t arg)
                     btn_changed = true;
                     if (raw_pressed) {
                         press_edge[i] = true;
-                    } else {
                         db->hold_ticks = 0;
-                        db->hold_reset_fired = false;
+                        db->hold_long_fired = false;
+                        if (!btn_supports_long_press(i)) {
+                            click_evt[i] = true;
+                            any_evt = true;
+                        }
+                    } else {
+                        if (btn_supports_long_press(i) && !db->hold_long_fired) {
+                            click_evt[i] = true;
+                            any_evt = true;
+                        }
+                        db->hold_ticks = 0;
+                        db->hold_long_fired = false;
                     }
                 }
             } else {
@@ -145,23 +212,22 @@ static void input_poll_task(beken_thread_arg_t arg)
                 db->stable_ticks = 0;
             }
 
-            if (db->stable_pressed) {
-                if (i == BTN_ID_PUSH) {
-                    if (db->hold_ticks < PUSH_RESET_HOLD_TICKS) {
-                        db->hold_ticks++;
-                    }
-                    if (db->hold_ticks >= PUSH_RESET_HOLD_TICKS && !db->hold_reset_fired) {
-                        db->hold_reset_fired = true;
-                        reset_requested = true;
-                    }
+            if (db->stable_pressed && btn_supports_long_press(i)) {
+                uint32_t threshold = (i == BTN_ID_PUSH) ? PUSH_RESET_HOLD_TICKS : BTN_LONG_PRESS_TICKS;
+                if (db->hold_ticks < threshold) {
+                    db->hold_ticks++;
+                }
+                if (db->hold_ticks >= threshold && !db->hold_long_fired) {
+                    db->hold_long_fired = true;
+                    long_evt[i] = true;
+                    any_evt = true;
                 }
             }
 
             new_pressed[i] = db->stable_pressed;
         }
 
-        if (reset_requested || enc_delta != 0 || btn_changed ||
-            s_state.raw_a != raw_a || s_state.raw_b != raw_b) {
+        if (any_evt || btn_changed || s_state.raw_a != raw_a || s_state.raw_b != raw_b) {
             rtos_lock_mutex(&s_lock);
             s_state.raw_a = raw_a;
             s_state.raw_b = raw_b;
@@ -171,26 +237,24 @@ static void input_poll_task(beken_thread_arg_t arg)
                     s_state.btns[i].tested_ok = true;
                     s_state.btns[i].press_count++;
                 }
+                if (click_evt[i]) {
+                    evt_push_locked(INPUT_EVT_BTN_CLICK, (btn_id_t)i, 0);
+                }
+                if (long_evt[i]) {
+                    evt_push_locked(INPUT_EVT_BTN_LONG_PRESS, (btn_id_t)i, 0);
+                }
             }
-            if (reset_requested) {
-                s_state.enc_count = 0;
-                s_state.enc_last_dir = ENC_DIR_NONE;
-                s_state.enc_cw_ok = false;
-                s_state.enc_ccw_ok = false;
-                for (int i = 0; i < BTN_ID_MAX; i++) {
-                    s_state.btns[i].tested_ok = s_state.btns[i].is_pressed;
-                    s_state.btns[i].press_count = s_state.btns[i].is_pressed ? 1U : 0U;
-                }
-            } else {
-                if (enc_delta > 0) {
-                    s_state.enc_count += enc_delta;
-                    s_state.enc_last_dir = ENC_DIR_CW;
-                    s_state.enc_cw_ok = true;
-                } else if (enc_delta < 0) {
-                    s_state.enc_count += enc_delta;
-                    s_state.enc_last_dir = ENC_DIR_CCW;
-                    s_state.enc_ccw_ok = true;
-                }
+
+            if (enc_delta > 0) {
+                s_state.enc_count += enc_delta;
+                s_state.enc_last_dir = ENC_DIR_CW;
+                s_state.enc_cw_ok = true;
+                evt_push_locked(INPUT_EVT_ENC_DELTA, BTN_ID_MAX, enc_delta);
+            } else if (enc_delta < 0) {
+                s_state.enc_count += enc_delta;
+                s_state.enc_last_dir = ENC_DIR_CCW;
+                s_state.enc_ccw_ok = true;
+                evt_push_locked(INPUT_EVT_ENC_DELTA, BTN_ID_MAX, enc_delta);
             }
             rtos_unlock_mutex(&s_lock);
         }
@@ -208,6 +272,10 @@ bk_err_t input_monitor_init(void)
 
     memset(&s_state, 0, sizeof(s_state));
     memset(s_btn_db, 0, sizeof(s_btn_db));
+    memset(s_evt_q, 0, sizeof(s_evt_q));
+    s_evt_head = 0;
+    s_evt_tail = 0;
+    s_evt_count = 0;
 
     config_input_pullup(PIN_EC11_A);
     config_input_pullup(PIN_EC11_B);

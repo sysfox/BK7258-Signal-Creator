@@ -23,6 +23,16 @@
  *   SW17: KEY1 -> P7 (GPIO_7)
  *   SW13: KEY2 -> P6 (GPIO_6)
  *   SW12: KEY3 -> P5 (GPIO_5)
+ *
+ * Dual-Channel AD9833 DDS (SPI1, shared SCK/SDA, separate FSYNC):
+ *   AD_SCK -> P2  (GPIO_2, SPI1_SCK)
+ *   AD_SDA -> P4  (GPIO_4, SPI1_MOSI)
+ *   CS1    -> P3  (GPIO_3, CH1 U7 FSYNC, active low)
+ *   CS2    -> P14 (GPIO_14, CH2 U13 FSYNC, active low)
+ *
+ * Dual-Channel MCP4725 Gain DAC (I2C1, 4.7k pull-up to 3V3):
+ *   I2C_SCL -> P42 (GPIO_42, I2C1_SCL)
+ *   I2C_SDA -> P43 (GPIO_43, I2C1_SDA)
  */
 
 #define PIN_TFT_SCK     GPIO_33
@@ -40,3 +50,11 @@
 #define PIN_KEY1        GPIO_7
 #define PIN_KEY2        GPIO_6
 #define PIN_KEY3        GPIO_5
+
+#define PIN_AD9833_SCK  GPIO_2
+#define PIN_AD9833_SDA  GPIO_4
+#define PIN_AD9833_CS1  GPIO_3
+#define PIN_AD9833_CS2  GPIO_14
+
+#define PIN_DAC_SCL     GPIO_42
+#define PIN_DAC_SDA     GPIO_43

@@ -39,9 +39,23 @@ typedef struct {
     btn_status_t btns[BTN_ID_MAX];
 } input_snapshot_t;
 
+typedef enum {
+    INPUT_EVT_NONE = 0,
+    INPUT_EVT_ENC_DELTA,
+    INPUT_EVT_BTN_CLICK,
+    INPUT_EVT_BTN_LONG_PRESS,
+} input_event_type_t;
+
+typedef struct {
+    input_event_type_t type;
+    btn_id_t btn;
+    int32_t val;
+} input_event_t;
+
 bk_err_t input_monitor_init(void);
 void input_monitor_get_snapshot(input_snapshot_t *out);
 void input_monitor_reset_stats(void);
+bool input_monitor_pop_event(input_event_t *out);
 
 #ifdef __cplusplus
 }
