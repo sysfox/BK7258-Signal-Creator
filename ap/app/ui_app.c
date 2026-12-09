@@ -4,6 +4,7 @@
 #include "input_monitor.h"
 #include "ad9833.h"
 #include "mcp4725.h"
+#include "usb_cdc_acm.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -104,7 +105,11 @@ static const int16_t s_sin_q14[256] = {
 };
 
 static beken_thread_t s_ui_thread = NULL;
+static beken_mutex_t s_state_lock = NULL;
 static sig_ui_state_t s_ui;
+static volatile uint32_t s_remote_dirty = 0U;
+static bool s_hw_ready = false;
+static ui_app_state_evt_cb_t s_evt_cb = NULL;
 
 static uint16_t channel_accent(ad9833_chan_t ch)
 {
@@ -137,7 +142,7 @@ static void init_default_state(sig_ui_state_t *ui)
     ui->freq_step_idx = 3U; /* +1kHz */
 }
 
-static void sync_channel_hw(ad9833_chan_t ch)
+static bk_err_t sync_channel_hw(ad9833_chan_t ch)
 {
     const sig_chan_t *c = &s_ui.ch[ch];
     ad9833_config_t dds = {
@@ -146,8 +151,45 @@ static void sync_channel_hw(ad9833_chan_t ch)
         .phase_deg = c->phase_deg,
         .enabled   = c->enabled,
     };
-    ad9833_apply(ch, &dds);
-    mcp4725_set_gain_pct((mcp4725_chan_t)ch, c->gain_pct, c->enabled);
+    bk_err_t ret = ad9833_apply(ch, &dds);
+    bk_err_t dac_ret = mcp4725_set_gain_pct((mcp4725_chan_t)ch, c->gain_pct, c->enabled);
+    if (dac_ret != BK_OK) {
+        BK_LOGW(TAG, "MCP4725 CH%d write failed (%d)\r\n", (int)ch + 1, dac_ret);
+    }
+    return ret;
+}
+
+static void export_proto_state_locked(sig_proto_state_t *out)
+{
+    for (int i = 0; i < 2; i++) {
+        out->ch[i].freq_hz   = s_ui.ch[i].freq_hz;
+        out->ch[i].phase_deg = s_ui.ch[i].phase_deg;
+        out->ch[i].wave      = (uint8_t)s_ui.ch[i].wave;
+        out->ch[i].gain_pct  = s_ui.ch[i].gain_pct;
+        out->ch[i].enabled   = s_ui.ch[i].enabled ? 1U : 0U;
+    }
+    out->active_ch     = (uint8_t)s_ui.active_ch;
+    out->active_param  = (uint8_t)s_ui.active_param;
+    out->freq_step_idx = s_ui.freq_step_idx;
+    out->flags         = s_hw_ready ? 0x01U : 0x00U;
+}
+
+static void clamp_proto_chan(sig_chan_t *dst)
+{
+    if (dst->freq_hz < AD9833_FREQ_MIN_HZ) {
+        dst->freq_hz = AD9833_FREQ_MIN_HZ;
+    } else if (dst->freq_hz > AD9833_FREQ_MAX_HZ) {
+        dst->freq_hz = AD9833_FREQ_MAX_HZ;
+    }
+    if (dst->phase_deg > 359U) {
+        dst->phase_deg = 359U;
+    }
+    if (dst->wave >= AD9833_WAVE_MAX) {
+        dst->wave = AD9833_WAVE_SINE;
+    }
+    if (dst->gain_pct > 100U) {
+        dst->gain_pct = 100U;
+    }
 }
 
 static void draw_pill(int16_t x, int16_t y, int16_t w, int16_t h, int16_t r,
@@ -194,8 +236,12 @@ static void render_top_bar(void)
     ui_gfx_fill_circle(119, 12, 3, dot2);
     ui_gfx_text_micro(125, 9, "2", c2 ? UI_COLOR_CH2 : UI_COLOR_TEXT_DIM);
 
-    /* Clock reference badge */
-    draw_pill(140, 5, 62, 14, 3, UI_COLOR_PILL_BG, UI_COLOR_BORDER, "25MHZ DDS", UI_COLOR_TEXT_DIM, true);
+    /* Clock reference / USB CDC connection badge */
+    if (usb_cdc_acm_is_ready()) {
+        draw_pill(140, 5, 62, 14, 3, UI_COLOR_CH1_BG, UI_COLOR_CH1, "USB CDC", UI_COLOR_CH1, true);
+    } else {
+        draw_pill(140, 5, 62, 14, 3, UI_COLOR_PILL_BG, UI_COLOR_BORDER, "25MHZ DDS", UI_COLOR_TEXT_DIM, true);
+    }
 
     /* Output summary badge */
     if (c1 && c2) {
@@ -702,20 +748,37 @@ static void ui_app_task(beken_thread_arg_t arg)
         return;
     }
 
+    rtos_lock_mutex(&s_state_lock);
     init_default_state(&s_ui);
     sync_channel_hw(AD9833_CH1);
     sync_channel_hw(AD9833_CH2);
+    s_hw_ready = true;
+    rtos_unlock_mutex(&s_state_lock);
 
     flush_dirty_bands(DIRTY_ALL);
 
     uint32_t hb_last_ms = rtos_get_time();
+    bool prev_usb_ready = usb_cdc_acm_is_ready();
 
     for (;;) {
         uint32_t dirty = 0;
+        bool notify_remote = false;
+        sig_proto_state_t evt_snap;
+
+        rtos_lock_mutex(&s_state_lock);
+
+        if (s_remote_dirty != 0U) {
+            dirty |= s_remote_dirty;
+            s_remote_dirty = 0U;
+        }
 
         input_event_t evt;
         while (input_monitor_pop_event(&evt)) {
-            dirty |= handle_input_event(&evt);
+            uint32_t ev_dirty = handle_input_event(&evt);
+            if (ev_dirty != 0U) {
+                dirty |= ev_dirty;
+                notify_remote = true;
+            }
         }
 
         input_snapshot_t snap;
@@ -734,16 +797,182 @@ static void ui_app_task(beken_thread_arg_t arg)
             dirty |= DIRTY_TOP;
         }
 
+        bool usb_ready = usb_cdc_acm_is_ready();
+        if (usb_ready != prev_usb_ready) {
+            prev_usb_ready = usb_ready;
+            dirty |= DIRTY_TOP;
+        }
+
+        if (notify_remote) {
+            export_proto_state_locked(&evt_snap);
+        }
+
         if (dirty != 0U) {
             flush_dirty_bands(dirty);
+        }
+
+        ui_app_state_evt_cb_t cb = s_evt_cb;
+        rtos_unlock_mutex(&s_state_lock);
+
+        if (notify_remote && cb != NULL) {
+            cb(&evt_snap);
         }
 
         rtos_delay_milliseconds(16);
     }
 }
 
+void ui_app_register_state_callback(ui_app_state_evt_cb_t cb)
+{
+    s_evt_cb = cb;
+}
+
+void ui_app_get_proto_state(sig_proto_state_t *out_state)
+{
+    if (!out_state || !s_state_lock) {
+        return;
+    }
+    rtos_lock_mutex(&s_state_lock);
+    export_proto_state_locked(out_state);
+    rtos_unlock_mutex(&s_state_lock);
+}
+
+uint8_t ui_app_proto_set_channel(uint8_t channel, uint8_t mask, const sig_proto_chan_t *in_ch, sig_proto_state_t *out_state)
+{
+    if (channel >= AD9833_CH_MAX || !in_ch || !out_state || !s_state_lock) {
+        return SIG_STATUS_ERR_INVALID_PARAM;
+    }
+
+    rtos_lock_mutex(&s_state_lock);
+    sig_chan_t *dst = &s_ui.ch[channel];
+    if (mask & SIG_CH_MASK_WAVE) {
+        dst->wave = (ad9833_wave_t)in_ch->wave;
+    }
+    if (mask & SIG_CH_MASK_FREQ) {
+        dst->freq_hz = in_ch->freq_hz;
+    }
+    if (mask & SIG_CH_MASK_PHASE) {
+        dst->phase_deg = in_ch->phase_deg;
+    }
+    if (mask & SIG_CH_MASK_GAIN) {
+        dst->gain_pct = in_ch->gain_pct;
+    }
+    if (mask & SIG_CH_MASK_ENABLED) {
+        dst->enabled = (in_ch->enabled != 0U);
+    }
+    clamp_proto_chan(dst);
+    s_ui.active_ch = (ad9833_chan_t)channel;
+
+    bk_err_t hw_ret = sync_channel_hw((ad9833_chan_t)channel);
+    s_remote_dirty |= DIRTY_TOP | DIRTY_SCOPE | DIRTY_CARDS;
+    export_proto_state_locked(out_state);
+    rtos_unlock_mutex(&s_state_lock);
+
+    return (hw_ret == BK_OK) ? SIG_STATUS_OK : SIG_STATUS_ERR_HW_FAULT;
+}
+
+uint8_t ui_app_proto_set_output_all(uint8_t ch_mask, uint8_t en_mask, sig_proto_state_t *out_state)
+{
+    if (!out_state || !s_state_lock) {
+        return SIG_STATUS_ERR_INVALID_PARAM;
+    }
+
+    rtos_lock_mutex(&s_state_lock);
+    bk_err_t hw_ret = BK_OK;
+    if (ch_mask & 0x01U) {
+        s_ui.ch[AD9833_CH1].enabled = ((en_mask & 0x01U) != 0U);
+        if (sync_channel_hw(AD9833_CH1) != BK_OK) {
+            hw_ret = BK_FAIL;
+        }
+    }
+    if (ch_mask & 0x02U) {
+        s_ui.ch[AD9833_CH2].enabled = ((en_mask & 0x02U) != 0U);
+        if (sync_channel_hw(AD9833_CH2) != BK_OK) {
+            hw_ret = BK_FAIL;
+        }
+    }
+    s_remote_dirty |= DIRTY_TOP | DIRTY_SCOPE | DIRTY_CARDS;
+    export_proto_state_locked(out_state);
+    rtos_unlock_mutex(&s_state_lock);
+
+    return (hw_ret == BK_OK) ? SIG_STATUS_OK : SIG_STATUS_ERR_HW_FAULT;
+}
+
+uint8_t ui_app_proto_set_active_ui(uint8_t active_ch, uint8_t active_param, uint8_t step_idx, uint8_t mask, sig_proto_state_t *out_state)
+{
+    if (!out_state || !s_state_lock) {
+        return SIG_STATUS_ERR_INVALID_PARAM;
+    }
+
+    rtos_lock_mutex(&s_state_lock);
+    if (mask & SIG_UI_MASK_ACTIVE_CH) {
+        s_ui.active_ch = (active_ch < AD9833_CH_MAX) ? (ad9833_chan_t)active_ch : AD9833_CH1;
+    }
+    if (mask & SIG_UI_MASK_ACTIVE_PARAM) {
+        s_ui.active_param = (active_param < PARAM_MAX) ? (ui_param_t)active_param : PARAM_FREQ;
+    }
+    if (mask & SIG_UI_MASK_STEP_IDX) {
+        s_ui.freq_step_idx = (step_idx < FREQ_STEP_COUNT) ? step_idx : (uint8_t)(FREQ_STEP_COUNT - 1U);
+    }
+    s_remote_dirty |= DIRTY_SCOPE | DIRTY_CARDS | DIRTY_FOOT;
+    export_proto_state_locked(out_state);
+    rtos_unlock_mutex(&s_state_lock);
+
+    return SIG_STATUS_OK;
+}
+
+uint8_t ui_app_proto_reset_defaults(sig_proto_state_t *out_state)
+{
+    if (!out_state || !s_state_lock) {
+        return SIG_STATUS_ERR_INVALID_PARAM;
+    }
+
+    rtos_lock_mutex(&s_state_lock);
+    init_default_state(&s_ui);
+    bk_err_t hw1 = sync_channel_hw(AD9833_CH1);
+    bk_err_t hw2 = sync_channel_hw(AD9833_CH2);
+    s_remote_dirty |= DIRTY_ALL;
+    export_proto_state_locked(out_state);
+    rtos_unlock_mutex(&s_state_lock);
+
+    return (hw1 == BK_OK && hw2 == BK_OK) ? SIG_STATUS_OK : SIG_STATUS_ERR_HW_FAULT;
+}
+
+uint8_t ui_app_proto_set_sync_snapshot(const sig_proto_chan_t *ch1, const sig_proto_chan_t *ch2, sig_proto_state_t *out_state)
+{
+    if (!ch1 || !ch2 || !out_state || !s_state_lock) {
+        return SIG_STATUS_ERR_INVALID_PARAM;
+    }
+
+    rtos_lock_mutex(&s_state_lock);
+    const sig_proto_chan_t *inputs[2] = { ch1, ch2 };
+    for (int i = 0; i < 2; i++) {
+        s_ui.ch[i].freq_hz   = inputs[i]->freq_hz;
+        s_ui.ch[i].phase_deg = inputs[i]->phase_deg;
+        s_ui.ch[i].wave      = (ad9833_wave_t)inputs[i]->wave;
+        s_ui.ch[i].gain_pct  = inputs[i]->gain_pct;
+        s_ui.ch[i].enabled   = (inputs[i]->enabled != 0U);
+        clamp_proto_chan(&s_ui.ch[i]);
+    }
+    bk_err_t hw1 = sync_channel_hw(AD9833_CH1);
+    bk_err_t hw2 = sync_channel_hw(AD9833_CH2);
+    s_remote_dirty |= DIRTY_TOP | DIRTY_SCOPE | DIRTY_CARDS;
+    export_proto_state_locked(out_state);
+    rtos_unlock_mutex(&s_state_lock);
+
+    return (hw1 == BK_OK && hw2 == BK_OK) ? SIG_STATUS_OK : SIG_STATUS_ERR_HW_FAULT;
+}
+
 bk_err_t ui_app_start(void)
 {
+    if (!s_state_lock) {
+        bk_err_t ret = rtos_init_mutex(&s_state_lock);
+        if (ret != BK_OK) {
+            return ret;
+        }
+        init_default_state(&s_ui);
+    }
+
     return rtos_create_thread(&s_ui_thread,
                               4,
                               "ui_app",

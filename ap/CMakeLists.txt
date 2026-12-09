@@ -9,9 +9,12 @@ set(srcs
     drivers/st7789_spi.c
     drivers/ad9833.c
     drivers/mcp4725.c
+    drivers/usb_cdc_acm.c
     app/input_monitor.c
     app/ui_gfx.c
     app/ui_app.c
+    app/sig_proto.c
+    app/usb_proto_service.c
 )
 
 armino_component_register(
