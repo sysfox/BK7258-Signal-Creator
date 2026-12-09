@@ -1,0 +1,22 @@
+# Build & SDK artifacts
+build/
+sdkconfig
+sdkconfig.old
+
+# Python
+*.pyc
+__pycache__/
+.pytest_cache/
+
+# Editors & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+*.tmp
+*.bak
+*.lck
