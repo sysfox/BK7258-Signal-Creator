@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/SignalCreator.App/SignalCreator.App.csproj" />
     <Project Path="src/SignalCreator.Core/SignalCreator.Core.csproj" />
     <Project Path="src/SignalCreator.Protocol/SignalCreator.Protocol.csproj" />
   </Folder>
