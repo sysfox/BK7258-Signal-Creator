@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SignalCreator.Protocol/SignalCreator.Protocol.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SignalCreator.Protocol.Tests/SignalCreator.Protocol.Tests.csproj" />
+  </Folder>
+</Solution>
