@@ -7,7 +7,7 @@ namespace SignalCreator.Core;
 /// Faithful in-process BK7258 simulator communicating strictly via BK-SIGP binary frames.
 /// Allows full protocol and UI testing before flashing the microcontroller.
 /// </summary>
-public sealed class VirtualBk7258Transport : ISerialTransport
+public sealed class VirtualBk7258Transport : IDeviceTransport
 {
     private readonly FrameDecoder _decoder = new();
     private readonly Stopwatch _uptime = Stopwatch.StartNew();
@@ -16,7 +16,7 @@ public sealed class VirtualBk7258Transport : ISerialTransport
     private byte _eventSeq = 1;
 
     public bool IsOpen { get; private set; }
-    public string PortName => WindowsSerialPortEnumerator.VirtualPortId;
+    public string DeviceId => WindowsBleDeviceEnumerator.VirtualDeviceId;
 
     public event EventHandler<ReadOnlyMemory<byte>>? BytesReceived;
     public event EventHandler<string>? Disconnected { add { } remove { } }
@@ -49,7 +49,7 @@ public sealed class VirtualBk7258Transport : ISerialTransport
         foreach (ProtocolFrame req in frames)
         {
             byte[] rspBytes = await HandleRequestAsync(req, ct).ConfigureAwait(false);
-            // Deliver asynchronously like a real USB CDC IN transfer
+            // Deliver asynchronously like a real BLE GATT notification transfer
             _ = Task.Run(() => BytesReceived?.Invoke(this, rspBytes), CancellationToken.None);
         }
     }
@@ -121,7 +121,7 @@ public sealed class VirtualBk7258Transport : ISerialTransport
                                       | DeviceCapabilities.Mcp4725
                                       | DeviceCapabilities.St7789
                                       | DeviceCapabilities.Ec11
-                                      | DeviceCapabilities.UsbCdc,
+                                      | DeviceCapabilities.BleGatt,
                         Model: "BK7258-SIGGEN");
                     return EncodeRsp(req.Sequence, req.Command, ProtocolStatus.Ok, PayloadCodec.EncodeDeviceInfo(info));
                 }

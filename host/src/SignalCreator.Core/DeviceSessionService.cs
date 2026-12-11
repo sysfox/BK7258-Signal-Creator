@@ -22,19 +22,19 @@ public sealed class DeviceSessionService : IAsyncDisposable
     private readonly SemaphoreSlim _txLock = new(1, 1);
     private readonly ConcurrentDictionary<(byte Seq, CommandId Cmd), TaskCompletionSource<ProtocolFrame>> _pending = new();
 
-    private ISerialTransport? _transport;
+    private IDeviceTransport? _transport;
     private byte _nextSeq = 1;
     private long _txFrames;
     private long _rxFrames;
 
     public DeviceSessionService(TimeSpan? requestTimeout = null, int maxRetries = 2)
     {
-        _requestTimeout = requestTimeout ?? TimeSpan.FromMilliseconds(500);
+        _requestTimeout = requestTimeout ?? TimeSpan.FromMilliseconds(800);
         _maxRetries = Math.Max(0, maxRetries);
     }
 
     public bool IsConnected { get; private set; }
-    public string? ActivePortName => _transport?.PortName;
+    public string? ActiveDeviceId => _transport?.DeviceId;
     public DeviceInfo? DeviceInfo { get; private set; }
     public DeviceState? CurrentState { get; private set; }
     public double LastRttMs { get; private set; }
@@ -48,7 +48,7 @@ public sealed class DeviceSessionService : IAsyncDisposable
     public event EventHandler<PacketLogEntry>? PacketLogged;
     public event EventHandler<DeviceErrorEvent>? DeviceErrorReceived;
 
-    public async Task ConnectAsync(ISerialTransport transport, CancellationToken ct = default)
+    public async Task ConnectAsync(IDeviceTransport transport, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(transport);
         await DisconnectAsync().ConfigureAwait(false);

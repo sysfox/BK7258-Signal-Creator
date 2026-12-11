@@ -15,14 +15,14 @@ public partial class MainWindow : Window
     private readonly DeviceSessionService _session = new();
     private readonly SweepEngine _sweep;
     private readonly PresetStore _presets = new();
-    private readonly WindowsSerialPortEnumerator _ports = new();
+    private readonly WindowsBleDeviceEnumerator _bleDevices = new();
     private readonly HostBridgeDispatcher _bridge;
 
     public MainWindow()
     {
         InitializeComponent();
         _sweep = new SweepEngine(_session);
-        _bridge = new HostBridgeDispatcher(_session, _sweep, _presets, _ports, PushEventToFrontend);
+        _bridge = new HostBridgeDispatcher(_session, _sweep, _presets, _bleDevices, PushEventToFrontend);
 
         SourceInitialized += (_, _) => EnableDarkTitleBar();
         Loaded += OnLoaded;

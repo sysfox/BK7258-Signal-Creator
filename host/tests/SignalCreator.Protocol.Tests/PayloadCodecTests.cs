@@ -71,7 +71,7 @@ public sealed class PayloadCodecTests
             MclkHz: 25_000_000,
             FreqMinHz: 1,
             FreqMaxHz: 12_500_000,
-            Capabilities: DeviceCapabilities.Ad9833 | DeviceCapabilities.Mcp4725 | DeviceCapabilities.UsbCdc,
+            Capabilities: DeviceCapabilities.Ad9833 | DeviceCapabilities.Mcp4725 | DeviceCapabilities.BleGatt,
             Model: "BK7258-SIGGEN");
 
         byte[] bytes = PayloadCodec.EncodeDeviceInfo(info);

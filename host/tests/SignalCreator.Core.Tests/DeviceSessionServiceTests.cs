@@ -97,10 +97,10 @@ public sealed class DeviceSessionServiceTests
         Assert.False(session.IsConnected);
     }
 
-    private sealed class SilentTransport : ISerialTransport
+    private sealed class SilentTransport : IDeviceTransport
     {
         public bool IsOpen { get; private set; }
-        public string PortName => "SILENT";
+        public string DeviceId => "SILENT";
         public int WriteCount { get; private set; }
 
         public event EventHandler<ReadOnlyMemory<byte>>? BytesReceived { add { } remove { } }

@@ -4,12 +4,8 @@
     <ProjectReference Include="..\SignalCreator.Protocol\SignalCreator.Protocol.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <PackageReference Include="System.IO.Ports" Version="11.0.1" />
-  </ItemGroup>
-
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>

@@ -19,17 +19,24 @@ public sealed class HostBridgeDispatcherTests
                 session,
                 sweep,
                 presets,
-                new StubPortEnumerator(),
+                new StubBleDeviceEnumerator(),
                 json => emitted.Add(json));
 
             string initRsp = await dispatcher.HandleMessageAsync("""{"id":"1","type":"init"}""");
             using (var doc = JsonDocument.Parse(initRsp))
             {
                 Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
-                Assert.Equal(2, doc.RootElement.GetProperty("data").GetProperty("ports").GetArrayLength());
+                Assert.Equal(2, doc.RootElement.GetProperty("data").GetProperty("devices").GetArrayLength());
             }
 
-            string connPayload = JsonSerializer.Serialize(new { id = "2", type = "connect", payload = new { portName = WindowsSerialPortEnumerator.VirtualPortId } });
+            string scanRsp = await dispatcher.HandleMessageAsync("""{"id":"1b","type":"scanDevices"}""");
+            using (var doc = JsonDocument.Parse(scanRsp))
+            {
+                Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+                Assert.Equal("BLE://AABBCCDDEEFF", doc.RootElement.GetProperty("data")[1].GetProperty("deviceId").GetString());
+            }
+
+            string connPayload = JsonSerializer.Serialize(new { id = "2", type = "connect", payload = new { deviceId = WindowsBleDeviceEnumerator.VirtualDeviceId } });
             string connRsp = await dispatcher.HandleMessageAsync(connPayload);
             using (var doc = JsonDocument.Parse(connRsp))
             {
@@ -61,12 +68,23 @@ public sealed class HostBridgeDispatcherTests
         }
     }
 
-    private sealed class StubPortEnumerator : IPortEnumerator
+    [Fact]
+    public void WindowsBleTransport_ParsesAndFormatsBluetoothAddresses()
     {
-        public IReadOnlyList<PortDescriptor> GetAvailablePorts() =>
-        [
-            new(WindowsSerialPortEnumerator.VirtualPortId, "Virtual SIM", true, true),
-            new("COM5", "COM5 · USB CDC Serial", false, true),
-        ];
+        ulong addr = WindowsBleTransport.ParseBluetoothAddress("BLE://A1B2C3D4E5F6");
+        Assert.Equal(0xA1B2C3D4E5F6UL, addr);
+        Assert.Equal("BLE://A1B2C3D4E5F6", WindowsBleTransport.FormatDeviceId(addr));
+        Assert.Equal("A1:B2:C3:D4:E5:F6", WindowsBleTransport.FormatMacAddress(addr));
+        Assert.Throws<ArgumentException>(() => WindowsBleTransport.ParseBluetoothAddress("COM5"));
+    }
+
+    private sealed class StubBleDeviceEnumerator : IBluetoothDeviceEnumerator
+    {
+        public Task<IReadOnlyList<BluetoothDeviceDescriptor>> ScanDevicesAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<BluetoothDeviceDescriptor>>(
+            [
+                new(WindowsBleDeviceEnumerator.VirtualDeviceId, "Virtual SIM", true, true),
+                new("BLE://AABBCCDDEEFF", "BK7258-SIGGEN (AA:BB:CC:DD:EE:FF)", false, true, "AA:BB:CC:DD:EE:FF", -48),
+            ]);
     }
 }

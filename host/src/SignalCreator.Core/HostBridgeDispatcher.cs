@@ -14,7 +14,7 @@ public sealed class HostBridgeDispatcher : IDisposable
     private readonly DeviceSessionService _session;
     private readonly SweepEngine _sweep;
     private readonly PresetStore _presets;
-    private readonly IPortEnumerator _ports;
+    private readonly IBluetoothDeviceEnumerator _devices;
     private readonly Action<string> _emitEvent;
     private VirtualBk7258Transport? _activeVirtual;
     private Task? _sweepTask;
@@ -23,13 +23,13 @@ public sealed class HostBridgeDispatcher : IDisposable
         DeviceSessionService session,
         SweepEngine sweep,
         PresetStore presets,
-        IPortEnumerator ports,
+        IBluetoothDeviceEnumerator devices,
         Action<string> emitEvent)
     {
         _session = session;
         _sweep = sweep;
         _presets = presets;
-        _ports = ports;
+        _devices = devices;
         _emitEvent = emitEvent;
 
         _session.StateChanged += OnSessionStateChanged;
@@ -53,7 +53,7 @@ public sealed class HostBridgeDispatcher : IDisposable
             object? data = type switch
             {
                 "init" => await BuildSnapshotAsync(ct).ConfigureAwait(false),
-                "refreshPorts" => _ports.GetAvailablePorts(),
+                "scanDevices" => await _devices.ScanDevicesAsync(ct).ConfigureAwait(false),
                 "connect" => await HandleConnectAsync(payload, ct).ConfigureAwait(false),
                 "disconnect" => await HandleDisconnectAsync().ConfigureAwait(false),
                 "ping" => await HandlePingAsync(ct).ConfigureAwait(false),
@@ -81,11 +81,12 @@ public sealed class HostBridgeDispatcher : IDisposable
     private async Task<object> BuildSnapshotAsync(CancellationToken ct)
     {
         var presets = await _presets.LoadAsync(ct).ConfigureAwait(false);
+        var devices = await _devices.ScanDevicesAsync(ct).ConfigureAwait(false);
         return new
         {
-            ports = _ports.GetAvailablePorts(),
+            devices,
             isConnected = _session.IsConnected,
-            activePort = _session.ActivePortName,
+            activeDeviceId = _session.ActiveDeviceId,
             isVirtual = _activeVirtual is not null,
             deviceInfo = _session.DeviceInfo,
             state = _session.CurrentState,
@@ -98,29 +99,28 @@ public sealed class HostBridgeDispatcher : IDisposable
 
     private async Task<object> HandleConnectAsync(JsonElement payload, CancellationToken ct)
     {
-        string portName = payload.GetProperty("portName").GetString()
-            ?? throw new ArgumentException("portName is required.");
+        string deviceId = payload.GetProperty("deviceId").GetString()
+            ?? throw new ArgumentException("deviceId is required.");
 
         _sweep.Stop();
         _activeVirtual = null;
 
-        ISerialTransport transport;
-        if (string.Equals(portName, WindowsSerialPortEnumerator.VirtualPortId, StringComparison.OrdinalIgnoreCase))
+        IDeviceTransport transport;
+        if (string.Equals(deviceId, WindowsBleDeviceEnumerator.VirtualDeviceId, StringComparison.OrdinalIgnoreCase))
         {
             _activeVirtual = new VirtualBk7258Transport();
             transport = _activeVirtual;
         }
         else
         {
-            int baud = payload.TryGetProperty("baudRate", out var baudEl) ? baudEl.GetInt32() : 115200;
-            transport = new SerialPortTransport(portName, baud);
+            transport = new WindowsBleTransport(deviceId);
         }
 
         await _session.ConnectAsync(transport, ct).ConfigureAwait(false);
         return new
         {
             isConnected = _session.IsConnected,
-            activePort = _session.ActivePortName,
+            activeDeviceId = _session.ActiveDeviceId,
             isVirtual = _activeVirtual is not null,
             deviceInfo = _session.DeviceInfo,
             state = _session.CurrentState,
@@ -273,7 +273,7 @@ public sealed class HostBridgeDispatcher : IDisposable
         Emit("connectionChanged", new
         {
             isConnected,
-            activePort = _session.ActivePortName,
+            activeDeviceId = _session.ActiveDeviceId,
             isVirtual = _activeVirtual is not null,
             deviceInfo = _session.DeviceInfo,
             lastRttMs = _session.LastRttMs,

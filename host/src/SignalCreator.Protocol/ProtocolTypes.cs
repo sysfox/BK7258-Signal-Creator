@@ -100,7 +100,7 @@ public enum DeviceCapabilities : uint
     Mcp4725 = 1u << 1,
     St7789 = 1u << 2,
     Ec11 = 1u << 3,
-    UsbCdc = 1u << 4,
+    BleGatt = 1u << 4,
 }
 
 public readonly record struct ChannelState(
