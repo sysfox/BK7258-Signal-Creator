@@ -29,9 +29,9 @@
       </div>
 
       <div class="conn-bar">
-        <label for="port-select" class="mono" style="font-size:11px;color:var(--text-dim);">Type-C 端口</label>
-        <select id="port-select" class="port-select"></select>
-        <button id="btn-refresh-ports" type="button" class="btn btn-icon" aria-label="刷新串口列表">↻</button>
+        <label for="port-select" class="mono" style="font-size:11px;color:var(--text-dim);">蓝牙 BLE</label>
+        <select id="port-select" class="port-select" aria-label="选择蓝牙 BLE 设备"></select>
+        <button id="btn-refresh-ports" type="button" class="btn btn-icon" aria-label="扫描蓝牙 BLE 设备" title="扫描附近蓝牙设备">↻</button>
         <button id="btn-connect" type="button" class="btn btn-primary">连接设备</button>
         <button id="btn-ping" type="button" class="btn" disabled>Ping</button>
         <span id="conn-badge" class="badge"><span class="badge-dot" aria-hidden="true"></span><span>OFFLINE</span></span>
@@ -145,7 +145,7 @@
     </main>
 
     <footer class="statusbar">
-      <div id="live-status" aria-live="polite">就绪 · 请选择 Type-C 串口或 BK7258 虚拟仿真器进行连接</div>
+      <div id="live-status" aria-live="polite">就绪 · 请选择蓝牙 BLE 设备或 BK7258 虚拟仿真器进行连接</div>
       <div id="error-banner" role="alert" class="alert-banner" hidden></div>
       <div id="device-meta" class="mono">MODEL: — · RTT: —</div>
     </footer>

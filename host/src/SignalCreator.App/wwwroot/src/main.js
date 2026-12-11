@@ -19,10 +19,10 @@ const bridge = new HostBridgeClient();
 const scope = new ScopeRenderer(document.getElementById('scope-canvas'));
 
 const state = {
-  ports: [],
+  devices: [],
   isConnected: false,
   isVirtual: false,
-  activePort: null,
+  activeDeviceId: null,
   deviceInfo: null,
   lastRttMs: 0,
   stats: { txFrames: 0, rxFrames: 0, crcErrors: 0, droppedBytes: 0 },
@@ -84,18 +84,18 @@ function clearError() {
   showError('');
 }
 
-function renderPorts() {
+function renderDevices() {
   const prev = el.portSelect.value;
   el.portSelect.innerHTML = '';
-  for (const p of state.ports) {
+  for (const d of state.devices) {
     const opt = document.createElement('option');
-    opt.value = p.portName;
-    opt.textContent = p.displayName;
+    opt.value = d.deviceId;
+    opt.textContent = d.displayName;
     el.portSelect.appendChild(opt);
   }
-  if (state.activePort) {
-    el.portSelect.value = state.activePort;
-  } else if (prev && state.ports.some((p) => p.portName === prev)) {
+  if (state.activeDeviceId) {
+    el.portSelect.value = state.activeDeviceId;
+  } else if (prev && state.devices.some((d) => d.deviceId === prev)) {
     el.portSelect.value = prev;
   }
 }
@@ -107,6 +107,7 @@ function renderConnectionUi() {
   el.btnConnect.classList.toggle('btn-danger', connected);
 
   el.portSelect.disabled = connected;
+  el.btnRefreshPorts.disabled = connected;
   el.btnPing.disabled = !connected;
   el.btnAllOn.disabled = !connected;
   el.btnAllOff.disabled = !connected;
@@ -118,7 +119,7 @@ function renderConnectionUi() {
 
   el.connBadge.classList.toggle('is-online', connected && !state.isVirtual);
   el.connBadge.classList.toggle('is-sim', connected && state.isVirtual);
-  const badgeText = connected ? (state.isVirtual ? 'VIRTUAL SIM' : 'USB CDC LINK') : 'OFFLINE';
+  const badgeText = connected ? (state.isVirtual ? 'VIRTUAL SIM' : 'BLE GATT LINK') : 'OFFLINE';
   el.connBadge.querySelector('span:last-child').textContent = badgeText;
 
   const model = state.deviceInfo?.model || '—';
@@ -338,12 +339,18 @@ async function syncActiveUi(patch) {
 
 function wireEvents() {
   el.btnRefreshPorts.addEventListener('click', async () => {
+    clearError();
+    el.btnRefreshPorts.disabled = true;
+    announce('正在扫描附近蓝牙 BLE 设备...');
     try {
-      state.ports = await bridge.request('refreshPorts');
-      renderPorts();
-      announce('已刷新串口设备列表');
+      state.devices = await bridge.request('scanDevices');
+      renderDevices();
+      const bleCount = state.devices.filter((d) => !d.isVirtual).length;
+      announce(`扫描完成，发现 ${bleCount} 台蓝牙 BLE 设备`);
     } catch (err) {
       showError(err);
+    } finally {
+      el.btnRefreshPorts.disabled = state.isConnected;
     }
   });
 
@@ -354,21 +361,28 @@ function wireEvents() {
         await bridge.request('disconnect');
         state.isConnected = false;
         state.isVirtual = false;
+        state.activeDeviceId = null;
         state.deviceInfo = null;
         state.sweepRunning = false;
-        announce('已断开设备连接');
+        announce('已断开蓝牙连接');
       } else {
-        const portName = el.portSelect.value;
-        if (!portName) return;
-        const res = await bridge.request('connect', { portName });
-        state.isConnected = res.isConnected;
-        state.isVirtual = res.isVirtual;
-        state.activePort = res.activePort;
-        state.deviceInfo = res.deviceInfo;
-        state.device = res.state;
-        state.lastRttMs = res.lastRttMs || 0;
-        state.stats = res.stats || state.stats;
-        announce(`已连接到 ${portName}`);
+        const deviceId = el.portSelect.value;
+        if (!deviceId) return;
+        el.btnConnect.disabled = true;
+        announce('正在建立 BLE GATT 连接并握手...');
+        try {
+          const res = await bridge.request('connect', { deviceId });
+          state.isConnected = res.isConnected;
+          state.isVirtual = res.isVirtual;
+          state.activeDeviceId = res.activeDeviceId;
+          state.deviceInfo = res.deviceInfo;
+          state.device = res.state;
+          state.lastRttMs = res.lastRttMs || 0;
+          state.stats = res.stats || state.stats;
+          announce(`已连接到 ${deviceId}`);
+        } finally {
+          el.btnConnect.disabled = false;
+        }
       }
       renderConnectionUi();
       renderChannelCards();
@@ -673,7 +687,7 @@ function wireEvents() {
   bridge.addEventListener('connectionChanged', (ev) => {
     state.isConnected = ev.detail.isConnected;
     state.isVirtual = ev.detail.isVirtual;
-    state.activePort = ev.detail.activePort;
+    state.activeDeviceId = ev.detail.activeDeviceId;
     state.deviceInfo = ev.detail.deviceInfo;
     if (!state.isConnected) {
       state.sweepRunning = false;
@@ -720,17 +734,17 @@ async function bootstrap() {
 
   try {
     const snap = await bridge.request('init');
-    state.ports = snap.ports || [];
+    state.devices = snap.devices || [];
     state.isConnected = Boolean(snap.isConnected);
     state.isVirtual = Boolean(snap.isVirtual);
-    state.activePort = snap.activePort;
+    state.activeDeviceId = snap.activeDeviceId;
     state.deviceInfo = snap.deviceInfo;
     state.device = snap.state;
     state.presets = snap.presets || [];
     state.stats = snap.stats || state.stats;
     state.sweepRunning = Boolean(snap.isSweepRunning);
 
-    renderPorts();
+    renderDevices();
     renderConnectionUi();
     renderChannelCards();
     renderPresets();
