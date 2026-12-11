@@ -495,31 +495,7 @@ CONFIG_GET_UID_TEST=y
 #
 # Bk_usb
 #
-CONFIG_USB=y
-CONFIG_USB_VBAT_CONTROL_GPIO_ID=0xFF
-
-#
-# Modify Usb Config
-#
-# CONFIG_USB_HOST is not set
-CONFIG_USB_DEVICE=y
-CONFIG_TASK_USB_PRIO=2
-CONFIG_USB_DMA_ENABLE=y
-# CONFIG_USBH_MSC is not set
-# CONFIG_USBD_MSC is not set
-# CONFIG_USBH_UVC is not set
-# CONFIG_USBD_UVC is not set
-# CONFIG_USBH_UAC is not set
-# CONFIG_USBD_UAC is not set
-# CONFIG_USBH_HID is not set
-# CONFIG_USBD_HID is not set
-# CONFIG_USB_UPC is not set
-# CONFIG_USB_CDC is not set
-# CONFIG_USB_CHARGE is not set
-# CONFIG_USBH_SERIAL_CH340 is not set
-# CONFIG_USBH_SERIAL_CH340_TEST is not set
-# end of Modify Usb Config
-
+# CONFIG_USB is not set
 # CONFIG_USB_CDC_MODEM is not set
 # end of Bk_usb
 

@@ -1,6 +1,6 @@
-#include "usb_proto_service.h"
+#include "ble_proto_service.h"
 #include "sig_proto.h"
-#include "usb_cdc_acm.h"
+#include "ble_gatt_uart.h"
 #include "ui_app.h"
 
 #include <stdbool.h>
@@ -22,12 +22,12 @@ static uint32_t proto_get_uptime_ms(void)
 
 static void proto_tx_bytes(const uint8_t *data, size_t len)
 {
-    (void)usb_cdc_acm_write(data, len, 200U);
+    (void)ble_gatt_uart_write(data, len, 500U);
 }
 
 static void on_local_ui_state_changed(const sig_proto_state_t *state)
 {
-    if (!state || !s_evt_lock || !usb_cdc_acm_is_ready()) {
+    if (!state || !s_evt_lock || !ble_gatt_uart_is_ready()) {
         return;
     }
 
@@ -37,28 +37,30 @@ static void on_local_ui_state_changed(const sig_proto_state_t *state)
     rtos_unlock_mutex(&s_evt_lock);
 }
 
-static void usb_proto_task(beken_thread_arg_t arg)
+static void ble_proto_task(beken_thread_arg_t arg)
 {
     (void)arg;
 
-    uint8_t rx_chunk[128];
+    uint8_t rx_chunk[256];
     bool prev_ready = false;
 
     for (;;) {
-        bool ready = usb_cdc_acm_is_ready();
+        ble_gatt_uart_poll();
+
+        bool ready = ble_gatt_uart_is_ready();
         if (ready && !prev_ready) {
             sig_proto_reset(&s_proto);
             rtos_lock_mutex(&s_evt_lock);
             s_has_pending_evt = false;
             rtos_unlock_mutex(&s_evt_lock);
-            BK_LOGI(TAG, "USB CDC host connected\r\n");
+            BK_LOGI(TAG, "BLE GATT host connected (MTU=%u)\r\n", (unsigned)ble_gatt_uart_get_mtu());
         } else if (!ready && prev_ready) {
             sig_proto_reset(&s_proto);
-            BK_LOGI(TAG, "USB CDC host disconnected\r\n");
+            BK_LOGI(TAG, "BLE GATT host disconnected\r\n");
         }
         prev_ready = ready;
 
-        size_t n = usb_cdc_acm_read(rx_chunk, sizeof(rx_chunk), 20U);
+        size_t n = ble_gatt_uart_read(rx_chunk, sizeof(rx_chunk), 20U);
         if (n > 0U) {
             sig_proto_feed(&s_proto, rx_chunk, n);
         }
@@ -82,7 +84,7 @@ static void usb_proto_task(beken_thread_arg_t arg)
     }
 }
 
-bk_err_t usb_proto_service_start(void)
+bk_err_t ble_proto_service_start(void)
 {
     bk_err_t ret = rtos_init_mutex(&s_evt_lock);
     if (ret != BK_OK) {
@@ -101,9 +103,9 @@ bk_err_t usb_proto_service_start(void)
     };
     sig_proto_init(&s_proto, &ops);
 
-    ret = usb_cdc_acm_init();
+    ret = ble_gatt_uart_init();
     if (ret != BK_OK) {
-        BK_LOGE(TAG, "usb_cdc_acm_init failed: %d\r\n", ret);
+        BK_LOGE(TAG, "ble_gatt_uart_init failed: %d\r\n", ret);
         return ret;
     }
 
@@ -112,7 +114,7 @@ bk_err_t usb_proto_service_start(void)
     return rtos_create_thread(&s_proto_thread,
                               4,
                               "bk_sigp",
-                              usb_proto_task,
+                              ble_proto_task,
                               4096,
                               NULL);
 }

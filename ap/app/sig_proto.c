@@ -154,7 +154,7 @@ static void dispatch_request(sig_proto_ctx_t *ctx, uint8_t seq, uint8_t cmd,
         write_u32_le(info + 8, SIG_PROTO_MCLK_HZ);
         write_u32_le(info + 12, SIG_PROTO_FREQ_MIN_HZ);
         write_u32_le(info + 16, SIG_PROTO_FREQ_MAX_HZ);
-        write_u32_le(info + 20, 0x1FU); /* AD9833|MCP4725|ST7789|EC11|USB_CDC */
+        write_u32_le(info + 20, 0x1FU); /* AD9833|MCP4725|ST7789|EC11|BLE_GATT */
         memcpy(info + 24, "BK7258-SIGGEN", 13);
         send_frame(ctx, SIG_MSG_RSP, seq, cmd, SIG_STATUS_OK, info, sizeof(info));
         break;

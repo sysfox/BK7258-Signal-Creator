@@ -6,7 +6,7 @@
 #include "mcp4725.h"
 #include "input_monitor.h"
 #include "ui_app.h"
-#include "usb_proto_service.h"
+#include "ble_proto_service.h"
 
 #define TAG "SignalCreator"
 
@@ -32,8 +32,8 @@ int main(void)
         BK_LOGE(TAG, "ui_app_start failed\r\n");
     }
 
-    if (usb_proto_service_start() != BK_OK) {
-        BK_LOGE(TAG, "usb_proto_service_start failed\r\n");
+    if (ble_proto_service_start() != BK_OK) {
+        BK_LOGE(TAG, "ble_proto_service_start failed\r\n");
     }
 
     return 0;

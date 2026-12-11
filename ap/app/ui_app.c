@@ -4,7 +4,7 @@
 #include "input_monitor.h"
 #include "ad9833.h"
 #include "mcp4725.h"
-#include "usb_cdc_acm.h"
+#include "ble_gatt_uart.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -236,9 +236,9 @@ static void render_top_bar(void)
     ui_gfx_fill_circle(119, 12, 3, dot2);
     ui_gfx_text_micro(125, 9, "2", c2 ? UI_COLOR_CH2 : UI_COLOR_TEXT_DIM);
 
-    /* Clock reference / USB CDC connection badge */
-    if (usb_cdc_acm_is_ready()) {
-        draw_pill(140, 5, 62, 14, 3, UI_COLOR_CH1_BG, UI_COLOR_CH1, "USB CDC", UI_COLOR_CH1, true);
+    /* Clock reference / BLE GATT connection badge */
+    if (ble_gatt_uart_is_ready()) {
+        draw_pill(140, 5, 62, 14, 3, UI_COLOR_CH1_BG, UI_COLOR_CH1, "BLE LINK", UI_COLOR_CH1, true);
     } else {
         draw_pill(140, 5, 62, 14, 3, UI_COLOR_PILL_BG, UI_COLOR_BORDER, "25MHZ DDS", UI_COLOR_TEXT_DIM, true);
     }
@@ -758,7 +758,7 @@ static void ui_app_task(beken_thread_arg_t arg)
     flush_dirty_bands(DIRTY_ALL);
 
     uint32_t hb_last_ms = rtos_get_time();
-    bool prev_usb_ready = usb_cdc_acm_is_ready();
+    bool prev_ble_ready = ble_gatt_uart_is_ready();
 
     for (;;) {
         uint32_t dirty = 0;
@@ -797,9 +797,9 @@ static void ui_app_task(beken_thread_arg_t arg)
             dirty |= DIRTY_TOP;
         }
 
-        bool usb_ready = usb_cdc_acm_is_ready();
-        if (usb_ready != prev_usb_ready) {
-            prev_usb_ready = usb_ready;
+        bool ble_ready = ble_gatt_uart_is_ready();
+        if (ble_ready != prev_ble_ready) {
+            prev_ble_ready = ble_ready;
             dirty |= DIRTY_TOP;
         }
 
