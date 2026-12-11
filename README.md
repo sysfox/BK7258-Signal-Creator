@@ -5,7 +5,7 @@
 ## 当前进度
 
 - **硬件工程**：已完成 4 页原理图与 PCB 设计，详见 `hardware/` 与接线文档 [docs/BK7258_wiring.md](docs/BK7258_wiring.md)。
-- **当前固件（AP 核）**：已完成显示与输入外设验证固件，包含 ST7789 320×240 SPI 显示驱动、内置 GIF 动图解码播放、EC11 旋转编码器正反转与 5 路按键（`PUSH`、`KEY0`~`KEY3`）检测界面。
+- **当前固件（AP 核）**：已完成双路 AD9833 DDS / MCP4725 驱动、ST7789 320×240 仪器 UI、EC11/按键交互，以及基于 **BLE GATT (`BK7258-SIGGEN`)** 的 `BK-SIGP v1.0` 无线调参服务（`ble_gatt_uart` / `ble_proto_service`）。
 - **CP 核**：`cp/cp_main.c` 负责拉起 `cp1` 启动流程。
 
 ## 目录结构
@@ -16,8 +16,8 @@ BK7258-Signal-Creator/
 │   ├── ap_main.c               # AP 核入口
 │   ├── CMakeLists.txt
 │   ├── board/                  # 板级引脚定义 (board_pins.h)
-│   ├── drivers/                # 外设驱动 (ST7789 SPI 驱动与点阵字库)
-│   ├── app/                    # 业务与交互逻辑 (input_monitor, ui_app)
+│   ├── drivers/                # 外设驱动 (ST7789, AD9833, MCP4725, BLE GATT UART)
+│   ├── app/                    # 业务与交互逻辑 (input_monitor, ui_app, sig_proto, ble_proto_service)
 │   ├── assets/                 # 图形解码器与内置 GIF 资源
 │   └── config/bk7258_ap/       # AP 核 Kconfig / lwIP / mbedTLS / GPIO 配置
 ├── cp/                         # CP 核源码与配置 (bk7258)

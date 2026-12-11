@@ -8,9 +8,12 @@
 
 ## 1. 物理层与传输层
 
-- **物理接口**: 板载 Type-C (`USB1`) 直连 BK7258 原生 `USB_DP` / `USB_DN`（详见 [BK7258_wiring.md](../BK7258_wiring.md)）。
-- **USB 类别**: USB CDC-ACM 虚拟串口（`COMx`）。
-- **串口参数**: `115200 bps, 8N1, No Flow Control`（CDC-ACM 下实际吞吐受 USB Full-Speed Bulk 速率驱动）；上位机打开端口后需置位 `DTR = true` 与 `RTS = true`，以便设备端识别主机就绪。
+- **无线链路**: BK7258 BLE 5.x GATT Peripheral（广播名称 `BK7258-SIGGEN`）。
+- **GATT 服务与特征值（128-bit UUID）**:
+  - **Service**: `b7250001-5147-4352-8000-00805f9b34fb`
+  - **RX Characteristic (`Write` / `WriteWithoutResponse`, Host → BK7258)**: `b7250002-5147-4352-8000-00805f9b34fb`
+  - **TX Characteristic (`Notify` + CCCD `0x2902`, BK7258 → Host)**: `b7250003-5147-4352-8000-00805f9b34fb`
+- **分包与连接就绪规则**: 上位机连接后需启用 TX Characteristic 的 Notification（写入 CCCD `0x0001`）以便固件识别主机就绪；单帧长度（`11 .. 267` B）超过当前协商 `ATT_MTU - 3` 时，收发双方均按 `(ATT_MTU - 3)` 字节透明分片并在接收端重组。
 - **字节序**: 所有多字节整数均为 **Little-Endian（小端序）**。
 
 ---
@@ -121,7 +124,7 @@
 | `8` | `mclk_hz` | `u32` | `25000000` |
 | `12` | `freq_min_hz` | `u32` | `1` |
 | `16` | `freq_max_hz` | `u32` | `12500000` |
-| `20` | `capabilities` | `u32` | bit0=AD9833, bit1=MCP4725, bit2=ST7789, bit3=EC11, bit4=USB_CDC |
+| `20` | `capabilities` | `u32` | bit0=AD9833, bit1=MCP4725, bit2=ST7789, bit3=EC11, bit4=BLE_GATT |
 | `24` | `model` | `char[16]` | UTF-8 补零字符串，如 `"BK7258-SIGGEN"` |
 
 ### 6.2 `SetChannelReq`（16 字节，`CMD_SET_CHANNEL` 请求）
